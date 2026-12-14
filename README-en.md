@@ -10,8 +10,9 @@ question arrives. Includes a **Settings → Notifications** section.
 [![dsh-plugin topic](https://img.shields.io/badge/topic-dsh--plugin-blue)](https://github.com/topics/dsh-plugin)
 [![license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-> Targets **DeepSeek Harness 0.2.1+**. Older 0.1.x (including 0.1.5) is no longer a
-> compatibility target; after updating the web side, Web and Desktop use the same API.
+> Targets **DeepSeek Harness 0.3.0+** (0.3.0-rc.1 included). 0.2.x and older are no
+> longer compatibility targets: 0.3 split Session status into the separate
+> `uiSession.sessionStatus` Client service, and plugin 2.0.0 follows that contract.
 
 ## Channels
 
@@ -50,7 +51,7 @@ too and opens the matching session when its banner/native notification is clicke
 
 ## Install
 
-### A. Bundle (recommended on 0.2.x; Web and Desktop)
+### A. Bundle (recommended on 0.3.x; Web and Desktop)
 
 The package declares `dsh.bundle`; `dsh plugin` adds it to the profile's bundle list and
 activates it automatically:
@@ -61,15 +62,15 @@ dsh plugin --profile web add "link:/absolute/path/to/dsh-plugin-notify"
 dsh plugin --profile desktop add "link:/absolute/path/to/dsh-plugin-notify"
 
 # or a pinned GitHub release
-dsh plugin --profile web add "github:c-ling/dsh-plugin-notify#v1.4.0"
-dsh plugin --profile desktop add "github:c-ling/dsh-plugin-notify#v1.4.0"
+dsh plugin --profile web add "github:c-ling/dsh-plugin-notify#v2.0.0"
+dsh plugin --profile desktop add "github:c-ling/dsh-plugin-notify#v2.0.0"
 
 # without a global dsh (web only; the desktop profile is managed by the Desktop CLI/Plugins page)
-npx @deepseek-ai/dsh plugin --profile web add "github:c-ling/dsh-plugin-notify#v1.4.0"
+npx @deepseek-ai/dsh plugin --profile web add "github:c-ling/dsh-plugin-notify#v2.0.0"
 ```
 
 > On Desktop you can also open **Plugins → Add plugin** and enter the local absolute path or
-> `github:c-ling/dsh-plugin-notify#v1.4.0`, then enable it.
+> `github:c-ling/dsh-plugin-notify#v2.0.0`, then enable it.
 
 Restart the host after installing/updating (client-modules caches package verdicts per
 process), then hard-refresh the page or reopen the Desktop window.
@@ -82,7 +83,7 @@ one row:
 ```sh
 # dependency only; does not add the package to the bundle list
 cd ~/.dsh/profiles/web
-corepack pnpm add "github:c-ling/dsh-plugin-notify#v1.4.0"
+corepack pnpm add "github:c-ling/dsh-plugin-notify#v2.0.0"
 ```
 
 ```yaml
@@ -113,11 +114,11 @@ center.
 ## Update
 
 ```sh
-dsh plugin --profile web add "github:c-ling/dsh-plugin-notify#v1.4.0"
-dsh plugin --profile desktop add "github:c-ling/dsh-plugin-notify#v1.4.0"
+dsh plugin --profile web add "github:c-ling/dsh-plugin-notify#v2.0.0"
+dsh plugin --profile desktop add "github:c-ling/dsh-plugin-notify#v2.0.0"
 ```
 
-For manual loader installs, re-run the install command with the new `#v1.4.0`; the loader row
+For manual loader installs, re-run the install command with the new `#v2.0.0`; the loader row
 stays unchanged. Restart the host and hard-refresh.
 
 ## Uninstall
@@ -137,8 +138,8 @@ then restart the host. Config data lives in
   plugin row's `config.directory`).
 - Atomic writes with mode `0600`; writes are serialized in-process and carry a `revision` for
   optimistic concurrency. Concurrent editors get a 409 and are asked to reload.
-- The plugin row config is the composition base; DSH 0.2.x's one-time `settings.yaml` import can
-  also land there by entry id. `config.json` wins when present.
+- The plugin row config is the composition base (an older DSH's one-time `settings.yaml` import,
+  if it lands here, is part of that base). `config.json` wins when present.
 - Web and Desktop share `$DSH_HOME`, and therefore the same notification config.
 
 Feishu/DingTalk signature secrets are write-only: GET returns an empty string plus a
@@ -150,12 +151,18 @@ credentials there.
 
 ```sh
 node --check lib/index.js lib/client.js
-node --test
+# Requires Node.js 24.22.3+; on Desktop you can use DSH's own Electron Node:
+ELECTRON_RUN_AS_NODE=1 "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness" --test
 ```
 
 - The client is a hand-written factory-CJS bundle
   (`window.__ModuleLoader__.load({ id: "dsh-plugin-notify", factory })`) with no build step; its
   UI registers through `settings.section` and `shell.overlay`.
+- The client `inject` list declares the real DSH 0.3 services: `slots`, `locale`, `sessions`,
+  `uiSession`, and `uiSession.sessionStatus`. Running/pending state comes from
+  `uiSession.sessionStatus` (a separate service since 0.3); a banner click opens the Session
+  through the optional `ctx.get("uiWorkspace")?.openSession()`, and without that service the
+  reminders still work while the click neither jumps nor throws.
 - The host half has no `@deepseek-ai/*` runtime dependency. It registers authenticated routes
   through `ctx.connection.fetch`, subscribes to `session/event`, and reads titles through
   `ctx.sessionTitle` (optional).
@@ -170,6 +177,15 @@ Endpoints (all authenticated; the browser uses the `/api` prefix):
 
 ## Changelog
 
+- **v2.0.0** — Adapt to DeepSeek Harness 0.3.0 (including 0.3.0-rc.1): declare
+  `engines.dsh: ^0.3.0-rc.1`; the Client injects `uiSession.sessionStatus` as the separate 0.3
+  service (without it the plugin stays inactive instead of throwing during `apply` and losing
+  every slot) and opens Sessions through the optional `uiWorkspace.openSession()`; approval
+  pending reasons render from the 0.3 localized
+  `displayReason` object; the host reads the 0.3 `approval/asked` payload
+  (`{ id, toolName, callId?, reason? }`); styles are installed during `apply` and removed on
+  unload, avoiding factory materialization side effects and duplicate injection. Drops 0.2.x
+  compatibility, so the version takes a major bump.
 - **v1.4.0** — Adapt to DeepSeek Harness 0.2.1+ (Web + Desktop): the client now uses
   `sessions.list` + `uiSession.sessionStatus`, restoring browser notifications with multiple
   sessions and click-to-open; host routes moved to `ctx.connection.fetch` and require

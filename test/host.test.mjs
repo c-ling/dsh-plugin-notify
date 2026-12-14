@@ -232,14 +232,17 @@ test("buildTurnEndMessage falls back to short id and truncates error text", () =
   assert.ok(message.reason.length <= 201);
 });
 
-test("buildApprovalMessage prefers displayReason and carries toolName", () => {
+test("buildApprovalMessage uses the DSH 0.3 approval/asked payload", () => {
+  // DSH 0.3 persists approval/asked as { id, toolName, callId?, reason? }.
+  // displayReason is presentation-only on the in-memory request, not the event.
   const message = buildApprovalMessage(fakeSession({ title: "迁移" }), {
     type: "approval/asked",
-    data: { id: "a1", toolName: "bash", reason: "raw", displayReason: "sandbox escalation" },
+    data: { id: "a1", toolName: "bash", callId: "call-1", reason: "sandbox escalation" },
   });
   assert.equal(message.kind, "approval");
   assert.match(message.body, /「迁移」需要确认：bash/);
   assert.match(message.body, /sandbox escalation/);
+  assert.equal(message.toolName, "bash");
 });
 
 test("buildQuestionMessage parses ask_user_question arguments", () => {
@@ -400,6 +403,26 @@ test("handleSessionEvent ignores unknown events and disabled triggers", () => {
   assert.equal(handleSessionEvent(cfg, fakeSession(), { type: "tool/call", data: { name: "ask_user_question", arguments: "{}" } }, { wecom: () => sent.push(1) }, {}), undefined);
   assert.equal(handleSessionEvent(cfg, fakeSession(), { type: "tool/call", data: { name: "bash", arguments: "{}" } }, { wecom: () => sent.push(1) }, {}), undefined);
   assert.equal(handleSessionEvent(cfg, fakeSession(), { type: "assistant/chunk", data: {} }, { wecom: () => sent.push(1) }, {}), undefined);
+  assert.equal(sent.length, 0);
+});
+
+test("handleSessionEvent journals but never dispatches the DSH 0.3 forked turn end", async () => {
+  const sent = [];
+  const remembered = [];
+  const cfg = normalizeConfig({ webhooks: { wecom: { enabled: true, url: "https://w" } } });
+  const result = handleSessionEvent(
+    cfg,
+    fakeSession({ title: "T" }),
+    { type: "turn/end", data: { turn: 5, reason: { kind: "forked" } } },
+    { wecom: (hookCfg, text) => { sent.push(text); return Promise.resolve(); } },
+    {},
+    { remember: (message, dispatched) => remembered.push({ message, dispatched }) },
+  );
+  assert.equal(result.message.turnEndKind, "forked");
+  assert.equal(result.dispatched, false);
+  assert.equal(remembered.length, 1);
+  assert.equal(remembered[0].dispatched, false);
+  await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(sent.length, 0);
 });
 
@@ -593,6 +616,15 @@ test("last route returns the exact turn-end kind and honors the host kind filter
   const filtered = await call(ctx2.routes.get("/api/dsh-plugin-notify/last"), "GET", undefined, "?sessionId=s2&kinds=turnEnd");
   assert.equal(filtered.body.message.turnEndKind, "blocked");
   assert.equal(filtered.body.dispatched, false);
+
+  listener(fakeSession({ id: "s3", title: "审批" }), {
+    type: "approval/asked",
+    data: { id: "a1", toolName: "bash", callId: "call-1", reason: "sandbox escalation" },
+  });
+  const approval = await call(lastRoute, "GET", undefined, "?sessionId=s3&kinds=approval");
+  assert.equal(approval.body.message.kind, "approval");
+  assert.equal(approval.body.message.toolName, "bash");
+  assert.equal(approval.body.message.reason, "sandbox escalation");
 });
 
 test("session/event listener is registered and malformed events do not throw", () => {

@@ -1,9 +1,12 @@
 {
   "name": "dsh-plugin-notify",
-  "version": "1.4.0",
+  "version": "2.0.0",
   "description": "Message reminders for DeepSeek Harness Web and Desktop: in-page banner, native desktop notifications, host system notifications, and Feishu/DingTalk/WeCom/generic webhooks when a task turn ends, execution waits for confirmation, or an interactive question arrives.",
   "type": "module",
   "main": "lib/index.js",
+  "engines": {
+    "dsh": "^0.3.0-rc.1"
+  },
   "exports": {
     ".": {
       "default": "./lib/index.js"

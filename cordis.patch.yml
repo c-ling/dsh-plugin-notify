@@ -1,4 +1,4 @@
-# Bundle layer for dsh-plugin-notify (DeepSeek Harness 0.2.1+).
+# Bundle layer for dsh-plugin-notify (DeepSeek Harness 0.3.0+).
 #
 # Installed as a bundle by `dsh plugin --profile <profile> add ...` (or from the
 # Plugins page), the package contributes this row. Profiles that install the
